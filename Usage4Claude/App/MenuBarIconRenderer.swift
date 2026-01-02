@@ -334,6 +334,155 @@ class MenuBarIconRenderer {
         return badgedImage
     }
 
+    /// 在图标上添加标识符overlay（底部右角的字母/emoji）
+    /// - Parameters:
+    ///   - identifier: 标识符字符（单字符或emoji）
+    ///   - baseImage: 基础图像
+    ///   - isMonochrome: 是否单色模式
+    /// - Returns: 添加标识符后的图像
+    private func addIdentifierOverlay(
+        _ identifier: String,
+        to baseImage: NSImage,
+        isMonochrome: Bool
+    ) -> NSImage {
+        guard !identifier.isEmpty else { return baseImage }
+
+        let size = baseImage.size
+        let overlayImage = NSImage(size: size)
+
+        overlayImage.lockFocus()
+        baseImage.draw(in: NSRect(origin: .zero, size: size))
+
+        // 标识符徽章配置
+        let badgeDiameter: CGFloat = 6.0
+        let badgeX = size.width - badgeDiameter - 0.5
+        let badgeY = 0.5
+        let badgeRect = NSRect(x: badgeX, y: badgeY, width: badgeDiameter, height: badgeDiameter)
+
+        NSGraphicsContext.saveGraphicsState()
+
+        // 绘制徽章背景圆
+        let backgroundColor = isMonochrome
+            ? NSColor.labelColor.withAlphaComponent(0.8)
+            : NSColor.darkGray.withAlphaComponent(0.85)
+        backgroundColor.setFill()
+        NSBezierPath(ovalIn: badgeRect).fill()
+
+        // 绘制标识符文本
+        let fontSize: CGFloat = 4.5
+        let font = NSFont.systemFont(ofSize: fontSize, weight: .medium)
+        let textColor = NSColor.white
+
+        let textAttributes: [NSAttributedString.Key: Any] = [
+            .font: font,
+            .foregroundColor: textColor
+        ]
+
+        let text = identifier.prefix(1).uppercased()
+        let textSize = text.size(withAttributes: textAttributes)
+
+        // 文本居中
+        let textX = badgeX + (badgeDiameter - textSize.width) / 2
+        let textY = badgeY + (badgeDiameter - textSize.height) / 2
+
+        text.draw(at: NSPoint(x: textX, y: textY), withAttributes: textAttributes)
+
+        NSGraphicsContext.restoreGraphicsState()
+
+        overlayImage.unlockFocus()
+        overlayImage.isTemplate = baseImage.isTemplate
+
+        return overlayImage
+    }
+
+    // MARK: - Dual Account Icon Methods
+
+    /// 创建双账户组合图标
+    /// - Parameters:
+    ///   - primaryData: 主账户数据
+    ///   - primaryIdentifier: 主账户标识符
+    ///   - secondaryData: 次账户数据
+    ///   - secondaryIdentifier: 次账户标识符
+    ///   - hasUpdate: 是否有更新
+    ///   - button: 状态栏按钮
+    /// - Returns: 组合后的双账户图标
+    func createDualAccountIcon(
+        primaryData: UsageData?,
+        primaryIdentifier: String,
+        secondaryData: UsageData?,
+        secondaryIdentifier: String,
+        hasUpdate: Bool,
+        button: NSStatusBarButton?
+    ) -> NSImage {
+        let isMonochrome = settings.iconStyleMode == .monochrome
+
+        // 创建主账户mini图标
+        let primaryIcon = createAccountMiniIcon(
+            data: primaryData,
+            identifier: primaryIdentifier,
+            size: NSSize(width: 14, height: 22),
+            isMonochrome: isMonochrome,
+            button: button
+        )
+
+        // 创建次账户mini图标
+        let secondaryIcon = createAccountMiniIcon(
+            data: secondaryData,
+            identifier: secondaryIdentifier,
+            size: NSSize(width: 14, height: 22),
+            isMonochrome: isMonochrome,
+            button: button
+        )
+
+        // 组合两个图标
+        let combined = combineIcons([primaryIcon, secondaryIcon], spacing: 3.0, height: 22)
+
+        // 添加更新徽章（如果需要）
+        if hasUpdate {
+            return addBadgeToImage(combined)
+        }
+
+        return combined
+    }
+
+    /// 创建单个账户的mini图标（用于双账户模式）
+    /// - Parameters:
+    ///   - data: 账户用量数据
+    ///   - identifier: 账户标识符
+    ///   - size: 图标尺寸
+    ///   - isMonochrome: 是否单色模式
+    ///   - button: 状态栏按钮
+    /// - Returns: 带标识符的mini图标
+    private func createAccountMiniIcon(
+        data: UsageData?,
+        identifier: String,
+        size: NSSize,
+        isMonochrome: Bool,
+        button: NSStatusBarButton?
+    ) -> NSImage {
+        // 判断是否需要移除背景（只有"color with background"模式才保留背景）
+        let removeBackground = settings.iconStyleMode != .colorWithBackground
+
+        // 无数据或账户未启用：显示灰色空圆
+        guard let data = data else {
+            let emptyIcon = isMonochrome ?
+                createCircleTemplateImage(percentage: 0, size: size, button: button, removeBackground: removeBackground) :
+                createCircleImage(percentage: 0, size: size, button: button, removeBackground: removeBackground)
+            return addIdentifierOverlay(identifier, to: emptyIcon, isMonochrome: isMonochrome)
+        }
+
+        // 获取主要百分比（使用data.percentage，它会自动选择最高的限制）
+        let percentage = data.percentage
+
+        // 创建紧凑圆形图标
+        let circleIcon = isMonochrome ?
+            createCircleTemplateImage(percentage: percentage, size: size, button: button, removeBackground: removeBackground) :
+            createCircleImage(percentage: percentage, size: size, button: button, removeBackground: removeBackground)
+
+        // 添加标识符overlay
+        return addIdentifierOverlay(identifier, to: circleIcon, isMonochrome: isMonochrome)
+    }
+
     // MARK: - Icon Combination Methods (v2.0)
 
     /// 组合多个图标到单个图像

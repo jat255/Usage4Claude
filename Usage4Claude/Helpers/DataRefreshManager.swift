@@ -27,12 +27,18 @@ class DataRefreshManager: ObservableObject {
 
     // MARK: - Published State
 
-    /// 当前用量数据
-    @Published var usageData: UsageData?
-    /// 加载状态
-    @Published var isLoading = false
-    /// 错误消息
-    @Published var errorMessage: String?
+    /// 主账户用量数据
+    @Published var primaryUsageData: UsageData?
+    /// 次账户用量数据
+    @Published var secondaryUsageData: UsageData?
+    /// 主账户加载状态
+    @Published var primaryIsLoading = false
+    /// 次账户加载状态
+    @Published var secondaryIsLoading = false
+    /// 主账户错误消息
+    @Published var primaryErrorMessage: String?
+    /// 次账户错误消息
+    @Published var secondaryErrorMessage: String?
     /// 是否有可用更新
     @Published var hasAvailableUpdate = false
     /// 最新版本号
@@ -40,10 +46,29 @@ class DataRefreshManager: ObservableObject {
     /// 刷新状态管理器
     let refreshState = RefreshState()
 
+    // MARK: - Backward Compatibility (单账户模式)
+
+    /// 当前用量数据（向后兼容，返回主账户数据）
+    var usageData: UsageData? {
+        return primaryUsageData
+    }
+
+    /// 加载状态（向后兼容，任一账户加载中即为true）
+    var isLoading: Bool {
+        return primaryIsLoading || secondaryIsLoading
+    }
+
+    /// 错误消息（向后兼容，优先返回主账户错误）
+    var errorMessage: String? {
+        return primaryErrorMessage ?? secondaryErrorMessage
+    }
+
     // MARK: - Private State
 
-    /// 上次的重置时间（用于检测重置是否完成）
-    private var lastResetsAt: Date?
+    /// 主账户上次的重置时间（用于检测重置是否完成）
+    private var primaryLastResetsAt: Date?
+    /// 次账户上次的重置时间（用于检测重置是否完成）
+    private var secondaryLastResetsAt: Date?
     /// 上次手动刷新时间
     private var lastManualRefreshTime: Date?
     /// 上次API请求时间
@@ -61,9 +86,12 @@ class DataRefreshManager: ObservableObject {
     private enum TimerID {
         static let mainRefresh = "mainRefresh"
         static let popoverRefresh = "popoverRefresh"
-        static let resetVerify1 = "resetVerify1"
-        static let resetVerify2 = "resetVerify2"
-        static let resetVerify3 = "resetVerify3"
+        static let resetVerify1Primary = "resetVerify1_primary"
+        static let resetVerify2Primary = "resetVerify2_primary"
+        static let resetVerify3Primary = "resetVerify3_primary"
+        static let resetVerify1Secondary = "resetVerify1_secondary"
+        static let resetVerify2Secondary = "resetVerify2_secondary"
+        static let resetVerify3Secondary = "resetVerify3_secondary"
         static let dailyUpdate = "dailyUpdate"
     }
 
@@ -75,53 +103,137 @@ class DataRefreshManager: ObservableObject {
 
     // MARK: - Data Fetching
 
-    /// 获取用量数据
-    /// 调用 API 服务获取最新的使用情况
+    /// 获取用量数据（向后兼容方法，调用双账户方法）
     func fetchUsage() {
-        isLoading = true
-        errorMessage = nil
+        fetchUsageForBothAccounts()
+    }
 
+    /// 获取两个账户的用量数据（并行获取）
+    /// 调用 API 服务获取最新的使用情况
+    func fetchUsageForBothAccounts() {
         // 记录本次API请求时间
         lastAPIFetchTime = Date()
 
-        apiService.fetchUsage { [weak self] result in
-            DispatchQueue.main.async {
-                guard let self = self else { return }
-                self.isLoading = false
+        let primaryAccount = settings.getPrimaryAccount()
+        let secondaryAccount = settings.getSecondaryAccount()
 
-                // 确保动画至少显示最小时长
-                self.endRefreshAnimationWithMinimumDuration {
-                }
+        let dispatchGroup = DispatchGroup()
 
-                switch result {
-                case .success(let data):
-                    self.usageData = data
-                    self.errorMessage = nil
+        // ========== 获取主账户数据 ==========
+        if primaryAccount.isEnabled && primaryAccount.hasValidCredentials {
+            dispatchGroup.enter()
+            primaryIsLoading = true
+            primaryErrorMessage = nil
 
-                    // 智能模式：根据百分比变化调整刷新频率
-                    self.settings.updateSmartMonitoringMode(currentUtilization: data.percentage)
+            apiService.fetchUsageForAccount(
+                sessionKey: primaryAccount.sessionKey,
+                organizationId: primaryAccount.organizationId
+            ) { [weak self] result in
+                DispatchQueue.main.async {
+                    guard let self = self else { return }
+                    self.primaryIsLoading = false
 
-                    // 检测重置时间是否发生变化
-                    let newResetsAt = data.resetsAt
-                    let hasResetChanged = self.hasResetTimeChanged(from: self.lastResetsAt, to: newResetsAt)
+                    switch result {
+                    case .success(let data):
+                        self.primaryUsageData = data
+                        self.primaryErrorMessage = nil
 
-                    if hasResetChanged {
-                        // 重置时间发生变化，取消所有待执行的验证
-                        self.cancelResetVerification()
-                    } else {
-                        // 重置时间未变化，安排验证
-                        if let resetsAt = newResetsAt {
-                            self.scheduleResetVerification(resetsAt: resetsAt)
+                        // 检测主账户重置时间变化
+                        let newResetsAt = data.resetsAt
+                        let hasResetChanged = self.hasResetTimeChanged(
+                            from: self.primaryLastResetsAt,
+                            to: newResetsAt
+                        )
+
+                        if hasResetChanged {
+                            self.cancelResetVerification(for: .primary)
+                        } else if let resetsAt = newResetsAt {
+                            self.scheduleResetVerification(resetsAt: resetsAt, for: .primary)
                         }
+
+                        self.primaryLastResetsAt = newResetsAt
+
+                    case .failure(let error):
+                        self.primaryErrorMessage = error.localizedDescription
+                        Logger.menuBar.error("主账户 API 请求失败: \(error.localizedDescription)")
                     }
 
-                    // 更新上次的重置时间
-                    self.lastResetsAt = newResetsAt
-
-                case .failure(let error):
-                    self.errorMessage = error.localizedDescription
-                    Logger.menuBar.error("API 请求失败: \(error.localizedDescription)")
+                    dispatchGroup.leave()
                 }
+            }
+        } else {
+            // 主账户未启用或无效，清空数据
+            primaryUsageData = nil
+            primaryErrorMessage = nil
+        }
+
+        // ========== 获取次账户数据 ==========
+        Logger.menuBar.debug("🔍 Secondary account check - isEnabled: \(secondaryAccount.isEnabled), sessionKey: \(secondaryAccount.sessionKey.isEmpty ? "empty" : "set"), organizationId: \(secondaryAccount.organizationId.isEmpty ? "empty" : "set [\(secondaryAccount.organizationId)]"), hasValidCredentials: \(secondaryAccount.hasValidCredentials)")
+
+        if secondaryAccount.isEnabled && secondaryAccount.hasValidCredentials {
+            dispatchGroup.enter()
+            secondaryIsLoading = true
+            secondaryErrorMessage = nil
+
+            Logger.menuBar.debug("📡 Fetching secondary account data")
+
+            apiService.fetchUsageForAccount(
+                sessionKey: secondaryAccount.sessionKey,
+                organizationId: secondaryAccount.organizationId
+            ) { [weak self] result in
+                DispatchQueue.main.async {
+                    guard let self = self else { return }
+                    self.secondaryIsLoading = false
+
+                    switch result {
+                    case .success(let data):
+                        self.secondaryUsageData = data
+                        self.secondaryErrorMessage = nil
+
+                        // 检测次账户重置时间变化
+                        let newResetsAt = data.resetsAt
+                        let hasResetChanged = self.hasResetTimeChanged(
+                            from: self.secondaryLastResetsAt,
+                            to: newResetsAt
+                        )
+
+                        if hasResetChanged {
+                            self.cancelResetVerification(for: .secondary)
+                        } else if let resetsAt = newResetsAt {
+                            self.scheduleResetVerification(resetsAt: resetsAt, for: .secondary)
+                        }
+
+                        self.secondaryLastResetsAt = newResetsAt
+
+                    case .failure(let error):
+                        self.secondaryErrorMessage = error.localizedDescription
+                        Logger.menuBar.error("次账户 API 请求失败: \(error.localizedDescription)")
+                    }
+
+                    dispatchGroup.leave()
+                }
+            }
+        } else {
+            // 次账户未启用或无效，清空数据
+            Logger.menuBar.debug("次账户未启用或凭证无效，跳过获取")
+            secondaryUsageData = nil
+            secondaryErrorMessage = nil
+        }
+
+        // ========== 等待两个账户都完成后执行 ==========
+        dispatchGroup.notify(queue: .main) { [weak self] in
+            guard let self = self else { return }
+
+            // 确保动画至少显示最小时长
+            self.endRefreshAnimationWithMinimumDuration {
+            }
+
+            // 智能模式：使用两个账户中的最高百分比更新监控模式
+            if self.settings.refreshMode == .smart {
+                let primaryPct = self.primaryUsageData?.percentage ?? 0
+                let secondaryPct = self.secondaryUsageData?.percentage ?? 0
+                let maxPercentage = max(primaryPct, secondaryPct)
+                self.settings.updateSmartMonitoringMode(currentUtilization: maxPercentage)
             }
         }
     }
@@ -288,49 +400,58 @@ class DataRefreshManager: ObservableObject {
         return false
     }
 
-    /// 取消所有重置验证定时器
-    private func cancelResetVerification() {
-        timerManager.invalidate(TimerID.resetVerify1)
-        timerManager.invalidate(TimerID.resetVerify2)
-        timerManager.invalidate(TimerID.resetVerify3)
+    /// 取消指定账户的重置验证定时器
+    /// - Parameter slot: 账户槽位
+    private func cancelResetVerification(for slot: AccountSlot) {
+        let timerIDs = slot == .primary
+            ? [TimerID.resetVerify1Primary, TimerID.resetVerify2Primary, TimerID.resetVerify3Primary]
+            : [TimerID.resetVerify1Secondary, TimerID.resetVerify2Secondary, TimerID.resetVerify3Secondary]
+
+        timerIDs.forEach { timerManager.invalidate($0) }
     }
 
-    /// 安排重置时间验证
+    /// 安排指定账户的重置时间验证
     /// 在重置时间过后的1秒、10秒、30秒分别触发一次刷新
-    /// - Parameter resetsAt: 用量重置时间
-    private func scheduleResetVerification(resetsAt: Date) {
+    /// - Parameters:
+    ///   - resetsAt: 用量重置时间
+    ///   - slot: 账户槽位
+    private func scheduleResetVerification(resetsAt: Date, for slot: AccountSlot) {
         // 清除旧的验证定时器
-        cancelResetVerification()
+        cancelResetVerification(for: slot)
 
         // 计算距离重置时间的间隔
         let timeUntilReset = resetsAt.timeIntervalSinceNow
 
         // 只有重置时间在未来才安排验证
         guard timeUntilReset > 0 else {
-            Logger.menuBar.debug("重置时间已过，跳过验证安排")
+            Logger.menuBar.debug("[\(slot.rawValue)] 重置时间已过，跳过验证安排")
             return
         }
 
         let formatter = DateFormatter()
         formatter.dateFormat = "HH:mm:ss"
         formatter.timeZone = TimeZone.current
-        Logger.menuBar.debug("安排重置验证 - 重置时间: \(formatter.string(from: resetsAt))")
+        Logger.menuBar.debug("[\(slot.rawValue)] 安排重置验证 - 重置时间: \(formatter.string(from: resetsAt))")
+
+        let (verify1, verify2, verify3) = slot == .primary
+            ? (TimerID.resetVerify1Primary, TimerID.resetVerify2Primary, TimerID.resetVerify3Primary)
+            : (TimerID.resetVerify1Secondary, TimerID.resetVerify2Secondary, TimerID.resetVerify3Secondary)
 
         // 重置后1秒验证
-        timerManager.schedule(TimerID.resetVerify1, interval: timeUntilReset + 1, repeats: false) { [weak self] in
-            Logger.menuBar.debug("重置验证 +1秒 - 开始刷新")
+        timerManager.schedule(verify1, interval: timeUntilReset + 1, repeats: false) { [weak self] in
+            Logger.menuBar.debug("[\(slot.rawValue)] 重置验证 +1秒 - 开始刷新")
             self?.fetchUsage()
         }
 
         // 重置后10秒验证
-        timerManager.schedule(TimerID.resetVerify2, interval: timeUntilReset + 10, repeats: false) { [weak self] in
-            Logger.menuBar.debug("重置验证 +10秒 - 开始刷新")
+        timerManager.schedule(verify2, interval: timeUntilReset + 10, repeats: false) { [weak self] in
+            Logger.menuBar.debug("[\(slot.rawValue)] 重置验证 +10秒 - 开始刷新")
             self?.fetchUsage()
         }
 
         // 重置后30秒验证
-        timerManager.schedule(TimerID.resetVerify3, interval: timeUntilReset + 30, repeats: false) { [weak self] in
-            Logger.menuBar.debug("重置验证 +30秒 - 开始刷新")
+        timerManager.schedule(verify3, interval: timeUntilReset + 30, repeats: false) { [weak self] in
+            Logger.menuBar.debug("[\(slot.rawValue)] 重置验证 +30秒 - 开始刷新")
             self?.fetchUsage()
         }
     }

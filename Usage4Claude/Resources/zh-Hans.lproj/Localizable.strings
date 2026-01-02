@@ -337,3 +337,19 @@
 "loading_animation.dashed" = "虚线旋转";
 "loading_animation.pulse" = "脉冲效果";
 "loading_animation.current" = "加载动画: %@";
+
+// MARK: - Dual Account Support (v2.1.0)
+"account.nickname" = "昵称";
+"account.identifier" = "标识符";
+"account.identifier_hint" = "在菜单栏图标中显示";
+"account.identifier_placeholder" = "单个字符或表情符号";
+"account.enable" = "启用此账户";
+"account.disabled" = "账户已禁用";
+"account.not_configured" = "未配置";
+"account.configured" = "已配置";
+"account.loading" = "加载中...";
+"account.primary" = "账户1";
+"account.secondary" = "账户2";
+"account.session_key" = "会话密钥";
+"account.organization_id" = "组织ID";
+"account.organization_id_auto" = "会话密钥有效时自动获取";

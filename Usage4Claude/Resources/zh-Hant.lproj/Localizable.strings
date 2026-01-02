@@ -338,3 +338,19 @@
 "loading_animation.dashed" = "虛線旋轉";
 "loading_animation.pulse" = "脈衝效果";
 "loading_animation.current" = "載入動畫: %@";
+
+// MARK: - Dual Account Support (v2.1.0)
+"account.nickname" = "暱稱";
+"account.identifier" = "識別符";
+"account.identifier_hint" = "在選單列圖示中顯示";
+"account.identifier_placeholder" = "單個字元或表情符號";
+"account.enable" = "啟用此帳戶";
+"account.disabled" = "帳戶已停用";
+"account.not_configured" = "未設定";
+"account.configured" = "已設定";
+"account.loading" = "載入中...";
+"account.primary" = "帳戶1";
+"account.secondary" = "帳戶2";
+"account.session_key" = "工作階段金鑰";
+"account.organization_id" = "組織ID";
+"account.organization_id_auto" = "工作階段金鑰有效時自動取得";

@@ -562,6 +562,44 @@ class UserSettings: ObservableObject {
             defaults.set(true, forKey: "organizationIdMigrated")
         }
 
+        // MARK: - 数据迁移（v2.0.0 → v2.1.0 - 双账户支持）
+
+        // 检查是否需要迁移到双账户模式
+        if !defaults.bool(forKey: "dualAccountMigrated") {
+            // 检查是否有现有的单账户数据
+            if let existingSessionKey = keychain.loadSessionKey(), !existingSessionKey.isEmpty {
+                // 将现有数据迁移到主账户槽位
+                keychain.saveSessionKey(existingSessionKey, forSlot: .primary)
+
+                // 迁移 Organization ID
+                if let existingOrgId = defaults.string(forKey: "organizationId"), !existingOrgId.isEmpty {
+                    defaults.set(existingOrgId, forKey: "account_primary_organizationId")
+                }
+
+                // 设置默认昵称和标识符
+                defaults.set("My Account", forKey: "account_primary_nickname")
+                defaults.set("1", forKey: "account_primary_identifier")
+                defaults.set(true, forKey: "account_primary_enabled")
+
+                Logger.settings.notice("成功迁移现有账户到主账户槽位")
+            } else {
+                // 如果没有现有账户，设置默认的主账户
+                defaults.set("Account 1", forKey: "account_primary_nickname")
+                defaults.set("1", forKey: "account_primary_identifier")
+                defaults.set(true, forKey: "account_primary_enabled")
+            }
+
+            // 初始化次账户为空
+            defaults.set("", forKey: "account_secondary_organizationId")
+            defaults.set("Account 2", forKey: "account_secondary_nickname")
+            defaults.set("2", forKey: "account_secondary_identifier")
+            defaults.set(false, forKey: "account_secondary_enabled")
+
+            // 标记迁移已完成
+            defaults.set(true, forKey: "dualAccountMigrated")
+            Logger.settings.notice("双账户迁移完成")
+        }
+
         // MARK: - 从UserDefaults加载非敏感设置
 
         // 加载 Organization ID
@@ -949,6 +987,89 @@ class UserSettings: ObservableObject {
         // 现在所有限制类型都支持彩色显示
         // 只要有图标就可以使用彩色主题
         return !activeTypes.isEmpty
+    }
+}
+
+// MARK: - 多账户管理
+
+extension UserSettings {
+    /// 获取主账户数据
+    /// - Returns: 主账户数据，如果未配置返回默认值
+    func getPrimaryAccount() -> AccountData {
+        return getAccount(for: .primary)
+    }
+
+    /// 获取次账户数据
+    /// - Returns: 次账户数据，如果未配置返回默认值
+    func getSecondaryAccount() -> AccountData {
+        return getAccount(for: .secondary)
+    }
+
+    /// 获取指定槽位的账户数据
+    /// - Parameter slot: 账户槽位
+    /// - Returns: 账户数据
+    func getAccount(for slot: AccountSlot) -> AccountData {
+        let sessionKey = keychain.loadSessionKey(forSlot: slot) ?? ""
+        let organizationId = defaults.string(forKey: "account_\(slot.rawValue)_organizationId") ?? ""
+        let nickname = defaults.string(forKey: "account_\(slot.rawValue)_nickname") ?? slot.defaultName
+        let identifier = defaults.string(forKey: "account_\(slot.rawValue)_identifier") ?? slot.defaultIdentifier
+        let isEnabled = defaults.object(forKey: "account_\(slot.rawValue)_enabled") as? Bool ?? (slot == .primary)
+
+        return AccountData(
+            nickname: nickname,
+            identifier: identifier,
+            sessionKey: sessionKey,
+            organizationId: organizationId,
+            isEnabled: isEnabled
+        )
+    }
+
+    /// 保存账户数据到指定槽位
+    /// - Parameters:
+    ///   - account: 要保存的账户数据
+    ///   - slot: 账户槽位
+    func saveAccount(_ account: AccountData, to slot: AccountSlot) {
+        keychain.saveSessionKey(account.sessionKey, forSlot: slot)
+        defaults.set(account.organizationId, forKey: "account_\(slot.rawValue)_organizationId")
+        defaults.set(account.nickname, forKey: "account_\(slot.rawValue)_nickname")
+        defaults.set(account.identifier, forKey: "account_\(slot.rawValue)_identifier")
+        defaults.set(account.isEnabled, forKey: "account_\(slot.rawValue)_enabled")
+
+        Logger.settings.notice("已保存账户数据到槽位: \(slot.rawValue)")
+
+        // 触发设置变更通知
+        NotificationCenter.default.post(name: .settingsChanged, object: nil)
+    }
+
+    /// 切换账户启用状态
+    /// - Parameter slot: 账户槽位
+    func toggleAccountEnabled(for slot: AccountSlot) {
+        let currentEnabled = defaults.object(forKey: "account_\(slot.rawValue)_enabled") as? Bool ?? true
+        defaults.set(!currentEnabled, forKey: "account_\(slot.rawValue)_enabled")
+
+        Logger.settings.notice("切换账户启用状态: \(slot.rawValue) -> \(!currentEnabled)")
+
+        // 触发设置变更通知
+        NotificationCenter.default.post(name: .settingsChanged, object: nil)
+    }
+
+    /// 获取已启用的账户数量
+    /// - Returns: 已启用且配置有效的账户数量
+    func getEnabledAccountsCount() -> Int {
+        var count = 0
+        if getPrimaryAccount().isEnabled && getPrimaryAccount().hasValidCredentials {
+            count += 1
+        }
+        if getSecondaryAccount().isEnabled && getSecondaryAccount().hasValidCredentials {
+            count += 1
+        }
+        return count
+    }
+
+    /// 检查是否启用了双账户模式
+    /// - Returns: true 表示至少有一个次账户已启用
+    var isDualAccountMode: Bool {
+        return getSecondaryAccount().isEnabled
     }
 }
 

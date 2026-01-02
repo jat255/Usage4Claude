@@ -462,9 +462,102 @@ class MenuBarUI {
         button.image = icon
     }
 
+    /// 更新双账户菜单栏图标
+    /// - Parameters:
+    ///   - primaryData: 主账户数据
+    ///   - primaryIdentifier: 主账户标识符
+    ///   - secondaryData: 次账户数据
+    ///   - secondaryIdentifier: 次账户标识符
+    ///   - hasUpdate: 是否有可用更新
+    ///   - shouldShowBadge: 是否显示更新徽章
+    func updateMenuBarIconForDualAccounts(
+        primaryData: UsageData?,
+        primaryIdentifier: String,
+        secondaryData: UsageData?,
+        secondaryIdentifier: String,
+        hasUpdate: Bool,
+        shouldShowBadge: Bool
+    ) {
+        guard let button = statusItem.button else { return }
+
+        // 确定是否实际显示徽章
+        let showBadge = hasUpdate && shouldShowBadge
+
+        // 生成双账户缓存键
+        let cacheKey = generateDualAccountCacheKey(
+            primaryData: primaryData,
+            primaryIdentifier: primaryIdentifier,
+            secondaryData: secondaryData,
+            secondaryIdentifier: secondaryIdentifier,
+            hasUpdate: showBadge
+        )
+
+        // 尝试从缓存获取
+        if let cachedImage = iconCache[cacheKey] {
+            button.image = cachedImage
+            return
+        }
+
+        // 缓存未命中，使用 IconRenderer 创建双账户图标
+        let icon = iconRenderer.createDualAccountIcon(
+            primaryData: primaryData,
+            primaryIdentifier: primaryIdentifier,
+            secondaryData: secondaryData,
+            secondaryIdentifier: secondaryIdentifier,
+            hasUpdate: showBadge,
+            button: button
+        )
+
+        // 存入缓存
+        if iconCache.count >= maxCacheSize {
+            iconCache.removeValue(forKey: iconCache.keys.first!)
+        }
+        iconCache[cacheKey] = icon
+
+        button.image = icon
+    }
+
     /// 清除图标缓存
     func clearIconCache() {
         iconCache.removeAll()
+    }
+
+    /// 生成双账户图标缓存键
+    /// - Parameters:
+    ///   - primaryData: 主账户数据
+    ///   - primaryIdentifier: 主账户标识符
+    ///   - secondaryData: 次账户数据
+    ///   - secondaryIdentifier: 次账户标识符
+    ///   - hasUpdate: 是否有更新徽章
+    /// - Returns: 缓存键字符串
+    private func generateDualAccountCacheKey(
+        primaryData: UsageData?,
+        primaryIdentifier: String,
+        secondaryData: UsageData?,
+        secondaryIdentifier: String,
+        hasUpdate: Bool
+    ) -> String {
+        var key = "dual_\(settings.iconStyleMode.rawValue)"
+
+        // 主账户数据
+        if let data = primaryData {
+            key += "_p\(Int(data.percentage))_\(primaryIdentifier)"
+        } else {
+            key += "_p0_\(primaryIdentifier)"
+        }
+
+        // 次账户数据
+        if let data = secondaryData {
+            key += "_s\(Int(data.percentage))_\(secondaryIdentifier)"
+        } else {
+            key += "_s0_\(secondaryIdentifier)"
+        }
+
+        if hasUpdate {
+            key += "_badge"
+        }
+
+        return key
     }
 
     /// 生成图标缓存键

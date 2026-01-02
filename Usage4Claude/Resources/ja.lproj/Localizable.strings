@@ -338,3 +338,19 @@
 "loading_animation.dashed" = "破線回転";
 "loading_animation.pulse" = "パルス効果";
 "loading_animation.current" = "読み込みアニメーション: %@";
+
+// MARK: - Dual Account Support (v2.1.0)
+"account.nickname" = "ニックネーム";
+"account.identifier" = "識別子";
+"account.identifier_hint" = "メニューバーアイコンに表示";
+"account.identifier_placeholder" = "1文字または絵文字";
+"account.enable" = "このアカウントを有効にする";
+"account.disabled" = "アカウント無効";
+"account.not_configured" = "未設定";
+"account.configured" = "設定済み";
+"account.loading" = "読み込み中...";
+"account.primary" = "アカウント1";
+"account.secondary" = "アカウント2";
+"account.session_key" = "セッションキー";
+"account.organization_id" = "組織ID";
+"account.organization_id_auto" = "セッションキーが有効な場合は自動取得";

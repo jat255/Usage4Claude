@@ -339,3 +339,19 @@
 "loading_animation.dashed" = "Dashed Rotation";
 "loading_animation.pulse" = "Pulse Effect";
 "loading_animation.current" = "Loading Animation: %@";
+
+// MARK: - Dual Account Support (v2.1.0)
+"account.nickname" = "Nickname";
+"account.identifier" = "Identifier";
+"account.identifier_hint" = "Shown in menu bar icon";
+"account.identifier_placeholder" = "Single character or emoji";
+"account.enable" = "Enable this account";
+"account.disabled" = "Account Disabled";
+"account.not_configured" = "Not Configured";
+"account.configured" = "Configured";
+"account.loading" = "Loading...";
+"account.primary" = "Account 1";
+"account.secondary" = "Account 2";
+"account.session_key" = "Session Key";
+"account.organization_id" = "Organization ID";
+"account.organization_id_auto" = "Auto-fetched when session key is valid";

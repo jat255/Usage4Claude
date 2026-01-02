@@ -50,18 +50,41 @@ class MenuBarManager: ObservableObject {
     /// 语言变化观察者
     private var languageChangeObserver: NSObjectProtocol?
 
-    /// 当前用量数据（从 dataManager 同步）
-    @Published var usageData: UsageData?
-    /// 加载状态（从 dataManager 同步）
-    @Published var isLoading = false
-    /// 错误消息（从 dataManager 同步）
-    @Published var errorMessage: String?
+    /// 主账户用量数据（从 dataManager 同步）
+    @Published var primaryUsageData: UsageData?
+    /// 次账户用量数据（从 dataManager 同步）
+    @Published var secondaryUsageData: UsageData?
+    /// 主账户加载状态（从 dataManager 同步）
+    @Published var primaryIsLoading = false
+    /// 次账户加载状态（从 dataManager 同步）
+    @Published var secondaryIsLoading = false
+    /// 主账户错误消息（从 dataManager 同步）
+    @Published var primaryErrorMessage: String?
+    /// 次账户错误消息（从 dataManager 同步）
+    @Published var secondaryErrorMessage: String?
     /// 是否有可用更新（从 dataManager 同步）
     @Published var hasAvailableUpdate = false
     /// 最新版本号（从 dataManager 同步）
     @Published var latestVersion: String?
     /// 用户已确认的版本号（点击检查更新后记录）
     private var acknowledgedVersion: String?
+
+    // MARK: - Backward Compatibility
+
+    /// 当前用量数据（向后兼容，返回主账户数据）
+    var usageData: UsageData? {
+        return primaryUsageData
+    }
+
+    /// 加载状态（向后兼容，任一账户加载即为true）
+    var isLoading: Bool {
+        return primaryIsLoading || secondaryIsLoading
+    }
+
+    /// 错误消息（向后兼容，优先返回主账户错误）
+    var errorMessage: String? {
+        return primaryErrorMessage ?? secondaryErrorMessage
+    }
 
     /// 刷新状态管理器（从 dataManager 引用）
     var refreshState: RefreshState {
@@ -85,19 +108,37 @@ class MenuBarManager: ObservableObject {
     /// 设置数据绑定
     /// 将 dataManager 的状态同步到 MenuBarManager
     private func setupDataBindings() {
-        dataManager.$usageData
+        // 绑定主账户数据
+        dataManager.$primaryUsageData
             .sink { [weak self] data in
-                self?.usageData = data
+                self?.primaryUsageData = data
                 self?.updateMenuBarIcon()
             }
             .store(in: &cancellables)
 
-        dataManager.$isLoading
-            .assign(to: &$isLoading)
+        // 绑定次账户数据
+        dataManager.$secondaryUsageData
+            .sink { [weak self] data in
+                self?.secondaryUsageData = data
+                self?.updateMenuBarIcon()
+            }
+            .store(in: &cancellables)
 
-        dataManager.$errorMessage
-            .assign(to: &$errorMessage)
+        // 绑定加载状态
+        dataManager.$primaryIsLoading
+            .assign(to: &$primaryIsLoading)
 
+        dataManager.$secondaryIsLoading
+            .assign(to: &$secondaryIsLoading)
+
+        // 绑定错误消息
+        dataManager.$primaryErrorMessage
+            .assign(to: &$primaryErrorMessage)
+
+        dataManager.$secondaryErrorMessage
+            .assign(to: &$secondaryErrorMessage)
+
+        // 绑定更新状态
         dataManager.$hasAvailableUpdate
             .sink { [weak self] hasUpdate in
                 self?.hasAvailableUpdate = hasUpdate
@@ -248,15 +289,23 @@ class MenuBarManager: ObservableObject {
         // 显示更新通知（如果有）
         showUpdateNotificationIfNeeded()
 
-        // 创建并设置内容视图
+        // 创建并设置内容视图（双账户支持）
         ui.setPopoverContent(UsageDetailView(
-            usageData: Binding(
-                get: { self.usageData },
-                set: { self.usageData = $0 }
+            primaryUsageData: Binding(
+                get: { self.primaryUsageData },
+                set: { self.primaryUsageData = $0 }
             ),
-            errorMessage: Binding(
-                get: { self.errorMessage },
-                set: { self.errorMessage = $0 }
+            primaryErrorMessage: Binding(
+                get: { self.primaryErrorMessage },
+                set: { self.primaryErrorMessage = $0 }
+            ),
+            secondaryUsageData: Binding(
+                get: { self.secondaryUsageData },
+                set: { self.secondaryUsageData = $0 }
+            ),
+            secondaryErrorMessage: Binding(
+                get: { self.secondaryErrorMessage },
+                set: { self.secondaryErrorMessage = $0 }
             ),
             refreshState: self.refreshState,
             onMenuAction: { [weak self] action in
@@ -450,7 +499,30 @@ class MenuBarManager: ObservableObject {
 
     /// 更新菜单栏图标
     private func updateMenuBarIcon() {
-        ui.updateMenuBarIcon(usageData: usageData, hasUpdate: hasAvailableUpdate, shouldShowBadge: shouldShowUpdateBadge)
+        // 检查是否启用了双账户模式
+        let isDualMode = settings.isDualAccountMode
+
+        if isDualMode {
+            // 双账户模式：显示两个账户的图标
+            let primaryAccount = settings.getPrimaryAccount()
+            let secondaryAccount = settings.getSecondaryAccount()
+
+            ui.updateMenuBarIconForDualAccounts(
+                primaryData: primaryUsageData,
+                primaryIdentifier: primaryAccount.identifier,
+                secondaryData: secondaryUsageData,
+                secondaryIdentifier: secondaryAccount.identifier,
+                hasUpdate: hasAvailableUpdate,
+                shouldShowBadge: shouldShowUpdateBadge
+            )
+        } else {
+            // 单账户模式：仅显示主账户图标（向后兼容）
+            ui.updateMenuBarIcon(
+                usageData: primaryUsageData,
+                hasUpdate: hasAvailableUpdate,
+                shouldShowBadge: shouldShowUpdateBadge
+            )
+        }
     }
     
     // MARK: - Cleanup

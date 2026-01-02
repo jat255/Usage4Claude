@@ -10,9 +10,15 @@ import SwiftUI
 
 /// 用量详情视图
 /// 显示 Claude 的当前使用情况，包括百分比进度条、倒计时和重置时间
+/// 支持单账户和双账户模式
 struct UsageDetailView: View {
-    @Binding var usageData: UsageData?
-    @Binding var errorMessage: String?
+    // 主账户数据
+    @Binding var primaryUsageData: UsageData?
+    @Binding var primaryErrorMessage: String?
+    // 次账户数据
+    @Binding var secondaryUsageData: UsageData?
+    @Binding var secondaryErrorMessage: String?
+
     @ObservedObject var refreshState: RefreshState
     /// 菜单操作回调
     var onMenuAction: ((MenuAction) -> Void)? = nil
@@ -21,6 +27,22 @@ struct UsageDetailView: View {
     @Binding var hasAvailableUpdate: Bool
     /// 是否应显示更新徽章（用户未确认时才显示徽章）
     @Binding var shouldShowUpdateBadge: Bool
+
+    // MARK: - Backward Compatibility
+
+    /// 向后兼容：单账户模式使用主账户数据
+    private var usageData: UsageData? {
+        primaryUsageData
+    }
+
+    private var errorMessage: String? {
+        primaryErrorMessage
+    }
+
+    /// 是否为双账户模式
+    private var isDualAccountMode: Bool {
+        UserSettings.shared.isDualAccountMode
+    }
     
     /// 加载动画效果类型
     enum LoadingAnimationType: Int, CaseIterable {
@@ -91,6 +113,18 @@ struct UsageDetailView: View {
     }
 
     var body: some View {
+        Group {
+            if isDualAccountMode {
+                dualAccountLayout
+            } else {
+                singleAccountLayout
+            }
+        }
+    }
+
+    // MARK: - Single Account Layout
+
+    private var singleAccountLayout: some View {
         VStack(spacing: activeDisplayTypes.count >= 2 ? 10 : 16) {  // 多限制时减小间距
             // 标题
             HStack {
@@ -533,11 +567,245 @@ struct UsageDetailView: View {
         )
         #endif
     }
+
+    // MARK: - Dual Account Layout
+
+    private var dualAccountLayout: some View {
+        VStack(spacing: 12) {
+            // 共享标题栏
+            headerView
+
+            // 并排显示两个账户
+            HStack(spacing: 12) {
+                // 主账户列
+                accountColumn(
+                    account: UserSettings.shared.getPrimaryAccount(),
+                    usageData: primaryUsageData,
+                    errorMessage: primaryErrorMessage
+                )
+
+                Divider()
+                    .frame(height: 180)
+
+                // 次账户列
+                accountColumn(
+                    account: UserSettings.shared.getSecondaryAccount(),
+                    usageData: secondaryUsageData,
+                    errorMessage: secondaryErrorMessage
+                )
+            }
+            .padding(.horizontal, 8)
+        }
+        .frame(width: 480)
+        .padding(.vertical, 12)
+    }
+
+    /// 共享标题栏（用于双账户模式）
+    private var headerView: some View {
+        HStack {
+            if let icon = ImageHelper.createAppIcon(size: 20) {
+                Image(nsImage: icon)
+                    .resizable()
+                    .frame(width: 20, height: 20)
+            }
+
+            Text(L.Usage.title)
+                .font(.headline)
+
+            Spacer()
+
+            // 刷新按钮
+            Button(action: {
+                onMenuAction?(.refresh)
+            }) {
+                Image(systemName: "arrow.clockwise")
+                    .font(.system(size: 14))
+            }
+            .buttonStyle(PlainButtonStyle())
+            .help(L.Usage.refresh)
+
+            // 菜单按钮
+            Menu {
+                Button(L.Menu.generalSettings) {
+                    onMenuAction?(.generalSettings)
+                }
+                Button(L.Menu.authSettings) {
+                    onMenuAction?(.authSettings)
+                }
+                Button(L.Menu.checkUpdates) {
+                    onMenuAction?(.checkForUpdates)
+                }
+                Button(L.Menu.about) {
+                    onMenuAction?(.about)
+                }
+                Divider()
+                Button(L.Menu.webUsage) {
+                    onMenuAction?(.webUsage)
+                }
+                Button(L.Menu.coffee) {
+                    onMenuAction?(.coffee)
+                }
+                Button(L.Menu.githubSponsor) {
+                    onMenuAction?(.githubSponsor)
+                }
+                Divider()
+                Button(L.Menu.quit) {
+                    onMenuAction?(.quit)
+                }
+            } label: {
+                Image(systemName: "ellipsis.circle")
+                    .font(.system(size: 14))
+            }
+            .menuStyle(BorderlessButtonMenuStyle())
+            .frame(width: 20, height: 20)
+        }
+        .padding(.horizontal, 12)
+    }
+
+    /// 单个账户列视图
+    private func accountColumn(
+        account: AccountData,
+        usageData: UsageData?,
+        errorMessage: String?
+    ) -> some View {
+        VStack(spacing: 8) {
+            // 账户标题
+            HStack(spacing: 4) {
+                Text(account.nickname)
+                    .font(.subheadline)
+                    .fontWeight(.semibold)
+
+                // 标识符徽章
+                Text(account.identifier)
+                    .font(.caption2)
+                    .fontWeight(.medium)
+                    .foregroundColor(.white)
+                    .padding(.horizontal, 4)
+                    .padding(.vertical, 2)
+                    .background(Color.gray.opacity(0.7))
+                    .clipShape(RoundedRectangle(cornerRadius: 4))
+            }
+
+            // 用量显示
+            if !account.isEnabled {
+                // 账户未启用
+                VStack(spacing: 8) {
+                    Image(systemName: "power")
+                        .font(.title2)
+                        .foregroundColor(.secondary)
+                    Text("Account Disabled")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
+                .frame(maxHeight: .infinity)
+
+            } else if let error = errorMessage {
+                // 错误状态
+                VStack(spacing: 8) {
+                    Image(systemName: "exclamationmark.triangle")
+                        .font(.title2)
+                        .foregroundColor(.orange)
+                    Text(error)
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                        .multilineTextAlignment(.center)
+                        .lineLimit(3)
+                }
+                .frame(maxHeight: .infinity)
+
+            } else if let data = usageData {
+                // 正常显示用量
+                compactUsageDisplay(for: data)
+            } else {
+                // 无数据
+                VStack(spacing: 8) {
+                    Image(systemName: "clock")
+                        .font(.title2)
+                        .foregroundColor(.secondary)
+                    Text("Loading...")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
+                .frame(maxHeight: .infinity)
+            }
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    /// 紧凑的用量显示（用于双账户列）
+    private func compactUsageDisplay(for data: UsageData) -> some View {
+        VStack(spacing: 8) {
+            // 主要进度圆环（较小）
+            ZStack {
+                Circle()
+                    .stroke(Color.gray.opacity(0.2), lineWidth: 8)
+                    .frame(width: 60, height: 60)
+
+                Circle()
+                    .trim(from: 0, to: CGFloat(min(data.percentage, 100)) / 100)
+                    .stroke(
+                        colorForPercentage(data.percentage),
+                        style: StrokeStyle(lineWidth: 8, lineCap: .round)
+                    )
+                    .frame(width: 60, height: 60)
+                    .rotationEffect(.degrees(-90))
+
+                Text("\(Int(data.percentage))%")
+                    .font(.system(size: 14, weight: .semibold))
+            }
+
+            // 限制类型列表
+            VStack(spacing: 4) {
+                let activeTypes = UserSettings.shared.getActiveDisplayTypes(usageData: data)
+                ForEach(activeTypes, id: \.self) { type in
+                    compactLimitRow(type: type, data: data)
+                }
+            }
+        }
+    }
+
+    /// 紧凑的限制类型行
+    private func compactLimitRow(type: LimitType, data: UsageData) -> some View {
+        Group {
+            let limitData: UsageData.LimitData? = {
+                switch type {
+                case .fiveHour:
+                    return data.fiveHour
+                case .sevenDay:
+                    return data.sevenDay
+                case .opusWeekly:
+                    return data.opus
+                case .sonnetWeekly:
+                    return data.sonnet
+                case .extraUsage:
+                    return nil  // Extra usage has different structure
+                }
+            }()
+
+            if let limitData = limitData {
+                HStack(spacing: 4) {
+                    Text(type.displayName)
+                        .font(.caption2)
+                        .foregroundColor(.secondary)
+
+                    Spacer()
+
+                    Text("\(Int(limitData.percentage))%")
+                        .font(.caption)
+                        .fontWeight(.medium)
+                }
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
+                .background(Color.gray.opacity(0.1))
+                .cornerRadius(4)
+            }
+        }
+    }
 }
 
 // 预览
 struct UsageDetailView_Previews: PreviewProvider {
-    @State static var sampleData: UsageData? = UsageData(
+    @State static var primaryData: UsageData? = UsageData(
         fiveHour: UsageData.LimitData(
             percentage: 45,
             resetsAt: Date().addingTimeInterval(3600 * 2.5)
@@ -548,15 +816,29 @@ struct UsageDetailView_Previews: PreviewProvider {
         extraUsage: nil
     )
 
-    @State static var errorMsg: String? = nil
+    @State static var secondaryData: UsageData? = UsageData(
+        fiveHour: UsageData.LimitData(
+            percentage: 75,
+            resetsAt: Date().addingTimeInterval(3600 * 1.5)
+        ),
+        sevenDay: nil,
+        opus: nil,
+        sonnet: nil,
+        extraUsage: nil
+    )
+
+    @State static var primaryError: String? = nil
+    @State static var secondaryError: String? = nil
     @StateObject static var refreshState = RefreshState()
     @State static var hasUpdate = false
     @State static var shouldShowBadge = false
 
     static var previews: some View {
         UsageDetailView(
-            usageData: $sampleData,
-            errorMessage: $errorMsg,
+            primaryUsageData: $primaryData,
+            primaryErrorMessage: $primaryError,
+            secondaryUsageData: $secondaryData,
+            secondaryErrorMessage: $secondaryError,
             refreshState: refreshState,
             hasAvailableUpdate: $hasUpdate,
             shouldShowUpdateBadge: $shouldShowBadge

@@ -49,6 +49,26 @@ class ClaudeAPIService {
     /// - Important: 调用前确保用户已配置有效的认证信息
     /// - Note: 同时并行调用主 usage API 和 Extra Usage API，Extra Usage 失败不影响主功能
     func fetchUsage(completion: @escaping (Result<UsageData, Error>) -> Void) {
+        // 使用默认的 settings 凭证调用账户特定的方法
+        fetchUsageForAccount(
+            sessionKey: settings.sessionKey,
+            organizationId: settings.organizationId,
+            completion: completion
+        )
+    }
+
+    /// 获取指定账户的 Claude 使用情况（并行获取主用量和 Extra Usage）
+    /// - Parameters:
+    ///   - sessionKey: 账户的 Session Key
+    ///   - organizationId: 账户的 Organization ID
+    ///   - completion: 完成回调，包含成功的 UsageData 或失败的 Error
+    /// - Note: 请求会自动添加必要的 Headers 以绕过 Cloudflare 防护
+    /// - Note: 同时并行调用主 usage API 和 Extra Usage API，Extra Usage 失败不影响主功能
+    func fetchUsageForAccount(
+        sessionKey: String,
+        organizationId: String,
+        completion: @escaping (Result<UsageData, Error>) -> Void
+    ) {
         #if DEBUG
         // 调试模式：返回模拟数据（立即返回，无延迟）
         if settings.debugModeEnabled {
@@ -60,11 +80,11 @@ class ClaudeAPIService {
         }
         #endif
 
-        // 取消之前的请求（如果存在）
-        currentTask?.cancel()
+        // 注意：移除了 currentTask?.cancel() 以支持双账户并行请求
+        // 在双账户模式下，两个账户需要同时获取数据，不应该相互取消
 
         // 检查认证信息
-        guard settings.hasValidCredentials else {
+        guard !sessionKey.isEmpty && !organizationId.isEmpty else {
             completion(.failure(UsageError.noCredentials))
             return
         }
@@ -77,7 +97,10 @@ class ClaudeAPIService {
 
         // ========== 请求1: 主 Usage API ==========
         dispatchGroup.enter()
-        fetchMainUsage { result in
+        fetchMainUsage(
+            organizationId: organizationId,
+            sessionKey: sessionKey
+        ) { result in
             switch result {
             case .success(let data):
                 mainUsageData = data
@@ -89,7 +112,10 @@ class ClaudeAPIService {
 
         // ========== 请求2: Extra Usage API（可选） ==========
         dispatchGroup.enter()
-        fetchExtraUsage { result in
+        fetchExtraUsage(
+            organizationId: organizationId,
+            sessionKey: sessionKey
+        ) { result in
             switch result {
             case .success(let data):
                 extraUsageData = data  // 可能为 nil（功能未启用或失败）
@@ -128,9 +154,16 @@ class ClaudeAPIService {
     }
 
     /// 获取主 Usage API 数据（内部方法）
-    /// - Parameter completion: 完成回调
-    private func fetchMainUsage(completion: @escaping (Result<UsageData, Error>) -> Void) {
-        let urlString = "\(baseURL)/\(settings.organizationId)/usage"
+    /// - Parameters:
+    ///   - organizationId: 组织ID
+    ///   - sessionKey: 会话密钥
+    ///   - completion: 完成回调
+    private func fetchMainUsage(
+        organizationId: String,
+        sessionKey: String,
+        completion: @escaping (Result<UsageData, Error>) -> Void
+    ) {
+        let urlString = "\(baseURL)/\(organizationId)/usage"
 
         guard let url = URL(string: urlString) else {
             completion(.failure(UsageError.invalidURL))
@@ -143,8 +176,8 @@ class ClaudeAPIService {
         // 使用统一的 Header 构建器添加完整的浏览器 Headers 以绕过 Cloudflare
         ClaudeAPIHeaderBuilder.applyHeaders(
             to: &request,
-            organizationId: settings.organizationId,
-            sessionKey: settings.sessionKey
+            organizationId: organizationId,
+            sessionKey: sessionKey
         )
 
         // 创建并保存任务引用
@@ -317,17 +350,18 @@ class ClaudeAPIService {
         task.resume()
     }
 
-    /// 获取 Extra Usage 额外用量数据
-    /// - Parameter completion: 完成回调，包含成功的 ExtraUsageData 或失败的 Error
+    /// 获取 Extra Usage 额外用量数据（内部方法）
+    /// - Parameters:
+    ///   - organizationId: 组织ID
+    ///   - sessionKey: 会话密钥
+    ///   - completion: 完成回调，包含成功的 ExtraUsageData 或失败的 Error
     /// - Note: 此方法是可选的，即使失败也不应影响主要功能
-    func fetchExtraUsage(completion: @escaping (Result<ExtraUsageData?, Error>) -> Void) {
-        // 检查认证信息
-        guard settings.hasValidCredentials else {
-            completion(.failure(UsageError.noCredentials))
-            return
-        }
-
-        let urlString = "\(baseURL)/\(settings.organizationId)/overage_spend_limit"
+    private func fetchExtraUsage(
+        organizationId: String,
+        sessionKey: String,
+        completion: @escaping (Result<ExtraUsageData?, Error>) -> Void
+    ) {
+        let urlString = "\(baseURL)/\(organizationId)/overage_spend_limit"
 
         guard let url = URL(string: urlString) else {
             completion(.failure(UsageError.invalidURL))
@@ -340,8 +374,8 @@ class ClaudeAPIService {
         // 使用统一的 Header 构建器添加完整的浏览器 Headers
         ClaudeAPIHeaderBuilder.applyHeaders(
             to: &request,
-            organizationId: settings.organizationId,
-            sessionKey: settings.sessionKey
+            organizationId: organizationId,
+            sessionKey: sessionKey
         )
 
         let task = session.dataTask(with: request) { data, response, error in
