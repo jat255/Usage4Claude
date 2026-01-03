@@ -762,7 +762,7 @@ struct UsageData: Sendable {
             let formatter = DateFormatter()
             formatter.locale = UserSettings.shared.appLocale
             formatter.timeZone = TimeZone.current
-            formatter.dateFormat = "HH:mm"
+            formatter.dateFormat = "h:mm a"  // 12-hour format with AM/PM
 
             var calendar = Calendar.current
             calendar.locale = UserSettings.shared.appLocale
@@ -773,9 +773,24 @@ struct UsageData: Sendable {
             } else if calendar.isDateInTomorrow(resetsAt) {
                 return "\(L.UsageData.tomorrow) \(timeString)"
             } else {
-                formatter.setLocalizedDateFormatFromTemplate("Md HH:mm")
+                formatter.setLocalizedDateFormatFromTemplate("Md h:mm a")
                 return formatter.string(from: resetsAt)
             }
+        }
+
+        /// 仅显示时间（无日期前缀）
+        /// - Returns: 时间字符串（如 "6:00 PM"）
+        var timeOnly: String {
+            guard let resetsAt = resetsAt else {
+                return L.UsageData.unknown
+            }
+
+            let formatter = DateFormatter()
+            formatter.locale = UserSettings.shared.appLocale
+            formatter.timeZone = TimeZone.current
+            formatter.dateFormat = "h:mm a"  // 12-hour format with AM/PM
+
+            return formatter.string(from: resetsAt)
         }
 
         /// 格式化的重置时间字符串（长格式，用于7天限制）

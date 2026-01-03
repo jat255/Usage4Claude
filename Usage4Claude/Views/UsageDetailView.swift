@@ -657,6 +657,7 @@ struct UsageDetailView: View {
                     .font(.system(size: 14))
             }
             .menuStyle(BorderlessButtonMenuStyle())
+            .menuIndicator(.hidden)
             .frame(width: 20, height: 20)
         }
         .padding(.horizontal, 12)
@@ -783,19 +784,45 @@ struct UsageDetailView: View {
             }()
 
             if let limitData = limitData {
-                HStack(spacing: 4) {
-                    Text(type.displayName)
-                        .font(.caption2)
-                        .foregroundColor(.secondary)
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 4) {
+                        Text(type.displayName)
+                            .font(.caption2)
+                            .foregroundColor(.secondary)
 
-                    Spacer()
+                        Spacer()
 
-                    Text("\(Int(limitData.percentage))%")
-                        .font(.caption)
-                        .fontWeight(.medium)
+                        Text("\(Int(limitData.percentage))%")
+                            .font(.caption)
+                            .fontWeight(.medium)
+                    }
+
+                    // Time remaining
+                    if let resetsAt = limitData.resetsAt {
+                        if type == .fiveHour {
+                            // For 5-hour limit, show time remaining + specific reset time
+                            let timeRemaining = limitData.formattedResetsInHours
+                            let resetTime = limitData.timeOnly
+                            Text("\(timeRemaining) (\(resetTime))")
+                                .font(.caption2)
+                                .foregroundColor(.secondary.opacity(0.8))
+                                .lineLimit(1)
+                        } else {
+                            // For other limits, just show time remaining
+                            Text(limitData.formattedResetsInDays)
+                                .font(.caption2)
+                                .foregroundColor(.secondary.opacity(0.8))
+                                .lineLimit(1)
+                        }
+                    } else {
+                        Text(L.UsageData.notStartedReset)
+                            .font(.caption2)
+                            .foregroundColor(.secondary.opacity(0.8))
+                            .lineLimit(1)
+                    }
                 }
                 .padding(.horizontal, 6)
-                .padding(.vertical, 2)
+                .padding(.vertical, 4)
                 .background(Color.gray.opacity(0.1))
                 .cornerRadius(4)
             }

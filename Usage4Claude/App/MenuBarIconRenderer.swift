@@ -420,7 +420,7 @@ class MenuBarIconRenderer {
         let primaryIcon = createAccountMiniIcon(
             data: primaryData,
             identifier: primaryIdentifier,
-            size: NSSize(width: 14, height: 22),
+            size: NSSize(width: 18, height: 24),
             isMonochrome: isMonochrome,
             button: button
         )
@@ -429,13 +429,13 @@ class MenuBarIconRenderer {
         let secondaryIcon = createAccountMiniIcon(
             data: secondaryData,
             identifier: secondaryIdentifier,
-            size: NSSize(width: 14, height: 22),
+            size: NSSize(width: 18, height: 24),
             isMonochrome: isMonochrome,
             button: button
         )
 
         // 组合两个图标
-        let combined = combineIcons([primaryIcon, secondaryIcon], spacing: 3.0, height: 22)
+        let combined = combineIcons([primaryIcon, secondaryIcon], spacing: 4.0, height: 24)
 
         // 添加更新徽章（如果需要）
         if hasUpdate {
